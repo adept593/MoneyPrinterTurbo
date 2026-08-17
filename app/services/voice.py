@@ -561,6 +561,29 @@ def populate_legacy_submaker_with_full_text(
     return sub_maker
 
 
+def get_edge_tts_proxy() -> Union[str, None]:
+    """
+    解析 edge_tts 需要的代理地址。
+
+    edge_tts 通过 WebSocket 连接语音服务，而 websockets 客户端不会自动读取
+    `HTTPS_PROXY` 等环境变量。在只允许出站代理的网络里，这会让 TTS 一直卡到
+    超时。这里沿用 `config.proxy`（material.py 已经在用的同一份配置），并在
+    没有配置时回退到环境变量。
+    """
+    proxy_cfg = config.proxy or {}
+    for key in ("https", "http"):
+        value = proxy_cfg.get(key)
+        if value:
+            return value
+
+    for env_key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+        value = os.environ.get(env_key)
+        if value:
+            return value
+
+    return None
+
+
 def create_edge_tts_communicate(
     text: str, voice_name: str, rate_str: str
 ) -> edge_tts.Communicate:
@@ -581,6 +604,11 @@ def create_edge_tts_communicate(
 
     if "boundary" in communicate_signature.parameters:
         communicate_kwargs["boundary"] = "WordBoundary"
+
+    if "proxy" in communicate_signature.parameters:
+        proxy = get_edge_tts_proxy()
+        if proxy:
+            communicate_kwargs["proxy"] = proxy
 
     return edge_tts.Communicate(text, voice_name, **communicate_kwargs)
 
